@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Análise de Conversas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .chart-container {
+            position: relative;
+            height: 40vh;
+            width: 100%;
+        }
+        .kpi-card {
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .kpi-card:hover {
+            cursor: pointer;
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-700">Dashboard de Análise de Conversas</h1>
+            <p class="text-gray-500 mt-2">Carregue seu arquivo CSV para visualizar os insights sobre as interações do bot.</p>
+        </header>
+
+        <!-- Seletor de Arquivo -->
+        <div class="max-w-xl mx-auto bg-white p-6 rounded-xl shadow-md mb-8">
+            <label for="csvFile" class="block text-lg font-medium text-gray-700 mb-2">Selecione o arquivo CSV:</label>
+            <input type="file" id="csvFile" accept=".csv" class="block w-full text-sm text-gray-500
+                file:mr-4 file:py-2 file:px-4
+                file:rounded-full file:border-0
+                file:text-sm file:font-semibold
+                file:bg-blue-50 file:text-blue-700
+                hover:file:bg-blue-100
+            "/>
+        </div>
+
+        <!-- Mensagem de Erro -->
+        <div id="error-message" class="hidden max-w-xl mx-auto bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg relative mb-8" role="alert">
+            <strong class="font-bold">Erro!</strong>
+            <span class="block sm:inline" id="error-text"></span>
+        </div>
+        
+        <div id="dashboard-content" class="hidden">
+            <!-- KPIs -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-xl shadow-md flex flex-col items-center justify-center">
+                    <h3 class="text-lg font-semibold text-gray-500">Total de Conversas</h3>
+                    <p id="total-conversas" class="text-4xl font-bold text-blue-600 mt-2">0</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md flex flex-col items-center justify-center">
+                    <h3 class="text-lg font-semibold text-gray-500">Clientes com Atrito</h3>
+                    <p id="total-atrito" class="text-4xl font-bold text-red-500 mt-2">0%</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md flex flex-col items-center justify-center">
+                    <h3 class="text-lg font-semibold text-gray-500">Reclamaram da Taxa</h3>
+                    <p id="total-taxa" class="text-4xl font-bold text-yellow-500 mt-2">0%</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md flex flex-col items-center justify-center">
+                    <h3 class="text-lg font-semibold text-gray-500">Solicitaram Crédito</h3>
+                    <p id="total-credito" class="text-4xl font-bold text-green-500 mt-2">0%</p>
+                </div>
+            </div>
+
+             <!-- Filtro Ativo -->
+            <div id="filter-info" class="hidden max-w-2xl mx-auto bg-blue-100 border-l-4 border-blue-500 text-blue-700 p-4 rounded-lg mb-8 flex justify-between items-center" role="alert">
+                <p>Filtro ativo: <strong id="filter-text" class="font-bold"></strong></p>
+                <button id="clear-filter-btn" class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-3 rounded-full text-sm">
+                    Limpar Filtro
+                </button>
+            </div>
+
+            <!-- Gráficos -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="text-xl font-semibold mb-4 text-center">Distribuição por Macro Categoria</h3>
+                    <div class="chart-container">
+                        <canvas id="macroCategoriaChart"></canvas>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="text-xl font-semibold mb-4 text-center">Distribuição por Demanda</h3>
+                     <div class="chart-container">
+                        <canvas id="demandaChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabela de Dados -->
+            <div class="bg-white p-6 rounded-xl shadow-md">
+                 <h3 class="text-xl font-semibold mb-4">Detalhes das Conversas</h3>
+                 <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">User ID</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Demanda</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Macro Categoria</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Atritado</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Histórico</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dataTable" class="bg-white divide-y divide-gray-200">
+                            <!-- Linhas da tabela serão inseridas aqui -->
+                        </tbody>
+                    </table>
+                 </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('csvFile');
+        const dashboardContent = document.getElementById('dashboard-content');
+        const errorMessageContainer = document.getElementById('error-message');
+        const errorText = document.getElementById('error-text');
+        const filterInfo = document.getElementById('filter-info');
+        const filterText = document.getElementById('filter-text');
+        const clearFilterBtn = document.getElementById('clear-filter-btn');
+        
+        const kpiAtritoCard = document.getElementById('total-atrito').parentElement;
+        const kpiTaxaCard = document.getElementById('total-taxa').parentElement;
+        const kpiCreditoCard = document.getElementById('total-credito').parentElement;
+
+        const charts = {};
+        let originalData = [];
+
+        function showError(message) {
+            errorText.textContent = message;
+            errorMessageContainer.classList.remove('hidden');
+            dashboardContent.classList.add('hidden');
+        }
+
+        function hideError() {
+            errorMessageContainer.classList.add('hidden');
+        }
+
+        function parseAndDisplayData(csvText) {
+             try {
+                const data = d3.csvParse(csvText);
+                if (!data || data.length === 0) {
+                    throw new Error("O arquivo CSV está vazio ou em um formato inválido.");
+                }
+
+                const requiredColumns = ['user_id', 'history', 'demanda', 'macro_categoria', 'is_atritado', 'reclamou_taxa_pix', 'solicitou_credito'];
+                const missingColumns = requiredColumns.filter(col => !data.columns.includes(col));
+                if (missingColumns.length > 0) {
+                    throw new Error(`As seguintes colunas obrigatórias não foram encontradas: ${missingColumns.join(', ')}`);
+                }
+                
+                hideError();
+                originalData = data;
+                dashboardContent.classList.remove('hidden');
+                processData(originalData);
+
+            } catch (error) {
+                console.error("Erro ao processar o arquivo CSV:", error);
+                showError(error.message || "Não foi possível processar o arquivo CSV. Verifique o formato e o conteúdo.");
+            }
+        }
+        
+        fileInput.addEventListener('change', event => {
+            const file = event.target.files[0];
+            if (file) {
+                filterInfo.classList.add('hidden');
+                const reader = new FileReader();
+                reader.onload = e => {
+                    const text = e.target.result;
+                    parseAndDisplayData(text);
+                };
+                reader.onerror = () => {
+                    showError("Ocorreu um erro ao ler o arquivo.");
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        function applyAndRedraw(filterLabel, filterFn) {
+            filterText.textContent = filterLabel;
+            filterInfo.classList.remove('hidden');
+            const filteredData = originalData.filter(filterFn);
+            updateVisuals(filteredData);
+        }
+        
+        kpiAtritoCard.classList.add('kpi-card');
+        kpiTaxaCard.classList.add('kpi-card');
+        kpiCreditoCard.classList.add('kpi-card');
+
+        kpiAtritoCard.addEventListener('click', () => applyAndRedraw('Clientes com Atrito', d => String(d.is_atritado).toLowerCase() === 'true'));
+        kpiTaxaCard.addEventListener('click', () => applyAndRedraw('Reclamaram da Taxa', d => String(d.reclamou_taxa_pix).toLowerCase() === 'true'));
+        kpiCreditoCard.addEventListener('click', () => applyAndRedraw('Solicitaram Crédito', d => String(d.solicitou_credito).toLowerCase() === 'true'));
+
+        clearFilterBtn.addEventListener('click', () => {
+            filterInfo.classList.add('hidden');
+            updateVisuals(originalData);
+        });
+
+        function processData(data) {
+            const totalConversas = data.length;
+            const totalAtrito = data.filter(d => String(d.is_atritado).toLowerCase() === 'true').length;
+            const totalTaxa = data.filter(d => String(d.reclamou_taxa_pix).toLowerCase() === 'true').length;
+            const totalCredito = data.filter(d => String(d.solicitou_credito).toLowerCase() === 'true').length;
+
+            document.getElementById('total-conversas').textContent = totalConversas;
+            document.getElementById('total-atrito').textContent = totalConversas > 0 ? `${((totalAtrito / totalConversas) * 100).toFixed(1)}%` : '0%';
+            document.getElementById('total-taxa').textContent = totalConversas > 0 ? `${((totalTaxa / totalConversas) * 100).toFixed(1)}%` : '0%';
+            document.getElementById('total-credito').textContent = totalConversas > 0 ? `${((totalCredito / totalConversas) * 100).toFixed(1)}%` : '0%';
+            
+            updateVisuals(data);
+        }
+        
+        function updateVisuals(dataToDisplay) {
+            const macroCategoriaCounts = d3.rollup(dataToDisplay, v => v.length, d => d.macro_categoria || "Não definido");
+            const demandaCounts = d3.rollup(dataToDisplay, v => v.length, d => d.demanda || "Não definido");
+            
+            updateChart('macroCategoriaChart', 'macroChart', 'doughnut', macroCategoriaCounts, handleMacroCategoryClick);
+            updateChart('demandaChart', 'demandaChart', 'bar', demandaCounts, null);
+            updateTable(dataToDisplay);
+        }
+
+        function updateTable(data) {
+            const tableBody = document.getElementById('dataTable');
+            tableBody.innerHTML = '';
+            data.slice(0, 100).forEach(row => {
+                const tr = document.createElement('tr');
+                const isAtritado = String(row.is_atritado).toLowerCase();
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${row.user_id || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-800">${row.demanda || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${row.macro_categoria || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${isAtritado === 'true' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'}">
+                            ${isAtritado}
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 text-sm text-gray-500">
+                        <div class="max-h-20 overflow-y-auto">${(row.history || '').replace(/\n/g, '<br>')}</div>
+                    </td>
+                `;
+                tableBody.appendChild(tr);
+            });
+        }
+
+        function handleMacroCategoryClick(event, elements) {
+            if (elements.length > 0) {
+                const chart = event.chart;
+                const index = elements[0].index;
+                const clickedLabel = chart.data.labels[index];
+                applyAndRedraw(`Macro Categoria: ${clickedLabel}`, d => (d.macro_categoria || "Não definido") === clickedLabel);
+            }
+        }
+
+        function updateChart(canvasId, chartVar, type, data, onClickHandler) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            const labels = Array.from(data.keys());
+            const values = Array.from(data.values());
+            
+            const chartColors = [
+                '#3B82F6', '#EF4444', '#F59E0B', '#10B981', '#6366F1', '#8B5CF6', '#EC4899',
+                '#6B7280', '#F97316', '#06B6D4', '#D946EF', '#22C55E'
+            ];
+
+            const chartConfig = {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Quantidade',
+                        data: values,
+                        backgroundColor: chartColors,
+                        borderColor: '#FFFFFF',
+                        borderWidth: type === 'doughnut' ? 2 : 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: onClickHandler,
+                    plugins: {
+                        legend: {
+                            position: type === 'doughnut' ? 'bottom' : 'top',
+                            display: type !== 'bar'
+                        },
+                    },
+                     scales: type === 'bar' ? {
+                        y: {
+                            beginAtZero: true
+                        }
+                    } : {}
+                }
+            };
+
+            if (charts[chartVar]) {
+                charts[chartVar].destroy();
+            }
+            charts[chartVar] = new Chart(ctx, chartConfig);
+        }
+
+    </script>
+</body>
+</html>
+
+
